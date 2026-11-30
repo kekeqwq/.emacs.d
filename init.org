@@ -76,10 +76,10 @@ HTML/Python 中仍显示名称、语法节点类型、起始行列和可用字�
 
 | 适用范围 | 普通模式 | 插入模式 | 功能 |
 |----------+----------+----------+------|
-| 所有编程 / 配置语言 | =SPC f r= | =C-c f f= | 专用格式化器 → 支持格式化的 Eglot → mode 原生缩进 |
-| Bash / Shell | =SPC f r= | =C-c f f= | 使用 shfmt 格式化全文 |
-| HTML / JSON / JS / TS / CSS / YAML / Markdown | =SPC f r= | =C-c f f= | 使用 Prettier 格式化全文 |
-| Python / Notebook Python 编辑窗口 | =SPC f r= | =C-c f f= | 使用 Ruff 格式化全文 / 当前编辑单元，不执行或保存 |
+| 所有编程 / 配置语言 | =SPC f b= | =C-c f f= | 专用格式化器 → 支持格式化的 Eglot → mode 原生缩进 |
+| Bash / Shell | =SPC f b= | =C-c f f= | 使用 shfmt 格式化全文 |
+| HTML / JSON / JS / TS / CSS / YAML / Markdown | =SPC f b= | =C-c f f= | 使用 Prettier 格式化全文 |
+| Python / Notebook Python 编辑窗口 | =SPC f b= | =C-c f f= | 使用 Ruff 格式化全文 / 当前编辑单元，不执行或保存 |
 | 仅 HTML | =SPC j j= | =C-c j j= | 当前窗口打开内嵌 JSON 的独立只读阅读视图 |
 
 - 专用格式化器在后台处理全文，即使存在选区或 narrowing；不自动保存，支持撤销，失败保留原文。
@@ -2469,10 +2469,12 @@ macOS 上 =y= 复制到系统剪贴板，可在其它应用用 =⌘V= 粘贴；�
      '("t v" . my/completion-toggle-posframe)
      '("t s" . my/python-scratch)
      '("t t" . my/treemacs-toggle)
+     ;; After a leader prefix Meow tries the Control form before the literal key.
      '("f f" . my/dired-here)
+     '("f C-f" . my/dired-here)
      '("f o" . find-file)
-     '("f r" . my/format-buffer)
-     '("f C-f" . my/format-buffer)
+     '("f b" . my/format-buffer)
+     '("f C-b" . my/format-buffer)
      '("SPC" . my/ghostel-here)
      '("g g" . magit-status)
      '("g ?" . magit-dispatch)
@@ -2562,10 +2564,10 @@ macOS 上 =y= 复制到系统剪贴板，可在其它应用用 =⌘V= 粘贴；�
 
 * 文件管理与 Git
 
-Dired 保留原生标记、批量重命名和复制操作。默认隐藏权限等详细列，按 =(=
-恢复；图标和文件类型颜色辅助浏览。分屏各打开一个目录时，复制/移动默认建议
-另一个目录。Treemacs 是独立左侧栏，首次打开使用当前项目（无项目时使用当前
-目录），并跟随当前文件、显示 Git 状态。树内用 =Tab= 展开/折叠、=RET= 打开。
+Dired 左侧显示图标和文件名，右侧的权限、所有者、大小和修改时间等详情
+在最长名称之后对齐；按 =(= 切换到原版布局。保留标记、批量重命名和复制操作。
+分屏各打开一个目录时，复制/移动默认建议另一个目录。左侧 Treemacs 跟随当前文件
+并显示 Git 状态；单击文件名打开，单击目录名展开或折叠。两者默认都显示隐藏文件。
 Magit 的改动行高亮字符级差异；远端操作从菜单显式选择。
 
 #+begin_src emacs-lisp
@@ -2577,14 +2579,73 @@ Magit 的改动行高亮字符级差异；远端操作从菜单显式选择。
   :init
   (setq magit-diff-refine-hunk t))
 
+(defvar-local my/dired-right-details-column 38
+  "Shared display column for metadata in this Dired buffer.")
+
+(defun my/dired-refresh-right-details ()
+  "Align Dired's long-listing metadata after the widest displayed name."
+  (remove-overlays (point-min) (point-max) 'my/dired-right-details t)
+  (when (and my/dired-right-details-mode (derived-mode-p 'dired-mode))
+    (add-to-invisibility-spec 'dired-hide-details-detail)
+    (let* ((partial (buffer-narrowed-p))
+           (column (if partial my/dired-right-details-column 38))
+           rows)
+      (save-excursion
+        (goto-char (point-min))
+        (while (not (eobp))
+          (when-let* ((name (dired-move-to-filename))
+                      (end (line-end-position))
+                      (details-start (+ 2 (line-beginning-position)))
+                      ((and (< details-start name) (< name end))))
+            ;; Leave room for the Dired mark, icon and separating space.
+            (setq column (max column (+ 8 (string-width
+                                           (buffer-substring-no-properties name end)))))
+            (push (cons end (string-trim (buffer-substring-no-properties details-start name)))
+                  rows))
+          (forward-line 1)))
+      (if (and partial (> column my/dired-right-details-column))
+          ;; Inserting one wider entry must also realign the existing rows.
+          (save-restriction
+            (widen)
+            (my/dired-refresh-right-details))
+        (setq my/dired-right-details-column column)
+        (let ((padding (propertize " " 'display `(space :align-to ,column))))
+          (dolist (row rows)
+            (let ((overlay (make-overlay (1- (car row)) (car row))))
+              (overlay-put overlay 'my/dired-right-details t)
+              (overlay-put overlay 'evaporate t)
+              (overlay-put overlay 'after-string
+                           (concat " " padding (propertize (cdr row) 'face 'shadow))))))))))
+
+(defun my/dired-suspend-right-details ()
+  "Use native columns in WDired while editing the listing."
+  (when my/dired-right-details-mode
+    (remove-from-invisibility-spec 'dired-hide-details-detail)
+    (my/dired-refresh-right-details)))
+
+(define-minor-mode my/dired-right-details-mode
+  "Put Dired metadata to the right; turn off for the original columns."
+  :init-value nil
+  (unless (or my/dired-right-details-mode dired-hide-details-mode)
+    (remove-from-invisibility-spec 'dired-hide-details-detail))
+  (save-restriction
+    (widen)
+    (my/dired-refresh-right-details)))
+
 (use-package dired
   :ensure nil
-  :hook ((dired-mode . dired-hide-details-mode)
-         (dired-mode . hl-line-mode))
+  :hook ((dired-mode . my/dired-right-details-mode)
+         (dired-mode . hl-line-mode)
+         (dired-after-readin . my/dired-refresh-right-details)
+         (wdired-mode . my/dired-suspend-right-details))
+  :bind (:map dired-mode-map ("(" . my/dired-right-details-mode))
   :init
   (setq dired-listing-switches "-alh"
         dired-dwim-target t
-        dired-kill-when-opening-new-dired-buffer t))
+        dired-kill-when-opening-new-dired-buffer t)
+  :config
+  (with-eval-after-load 'wdired
+    (advice-add 'wdired-change-to-dired-mode :after #'my/dired-refresh-right-details)))
 
 (use-package diredfl
   :hook (dired-mode . diredfl-mode))
@@ -2607,9 +2668,15 @@ Magit 的改动行高亮字符级差异；远端操作从菜单显式选择。
   :init
   (setq treemacs-position 'left
         treemacs-width 31
-        treemacs-show-hidden-files nil
+        treemacs-show-hidden-files t
         treemacs-is-never-other-window t)
   :config
+  (require 'treemacs-mouse-interface)
+  ;; On button-down only position point; act once on button-up.
+  (define-key treemacs-mode-map [down-mouse-1] #'mouse-set-point)
+  (define-key treemacs-mode-map [mouse-1] #'treemacs-single-click-expand-action)
+  (define-key treemacs-mode-map [double-mouse-1] #'ignore)
+  (define-key treemacs-mode-map [triple-mouse-1] #'ignore)
   (treemacs-follow-mode 1)
   (treemacs-filewatch-mode 1)
   (when (executable-find "git")
@@ -3996,7 +4063,7 @@ HTML 默认使用 =html-ts-mode=。仅 HTML buffer 中的 =SPC j j=（编辑模�
 =application/ld+json= 等 JSON script。阅读 buffer 使用 =json-ts-mode= 和
 Combobulate，可用 =SPC ↑= / =SPC ↓= 导航；=q= 关闭并返回 HTML。
 
-HTML / JSON 中 =SPC f r=（编辑模式 =C-c f f=）使用后台 Prettier 格式化全文，
+HTML / JSON 中 =SPC f b=（编辑模式 =C-c f f=）使用后台 Prettier 格式化全文，
 即使当前有选区或 narrowing 也处理整个文件。不自动保存，支持撤销；格式化
 失败或期间又编辑了原文时不会覆盖。差异比较限时，大文件直接批量替换并使用
 轻量显示，不全量强制高亮。只读 JSON 快照仍保持只读。Prettier 通过 flakes 安装，
