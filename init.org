@@ -12,9 +12,23 @@
 这里集中记录本配置新增的操作；下方各配置章节保留实现与详细说明。
 
 - =SPC= 是空格键；=C-c= 表示 Ctrl+c；=M-x= 表示 Alt+x（macOS 取决于 Option/Meta 设置）。
-- 表中的 =SPC …= 在 Meow *普通模式* 使用；对应 =C-c …= 在 *插入/编辑模式* 使用。
-  这些是对应语言或 Notebook 的局部绑定，不是所有 buffer 都有的全局快捷键。
+- =SPC …= 在 Meow 普通模式（以及支持 leader 的 Motion 状态）使用；表中标注的 =C-c …= 也可在插入模式使用。语言和 Notebook 专用绑定仅在对应 buffer 生效。
 - =↑= / =↓= 指方向键，不是字母。组合键按顺序输入，不要把所有字母同时按下。
+
+** 终端、文件与 Git
+
+| 键位 | 功能 |
+|------+------|
+| =SPC SPC= | 在当前目录打开或复用 Ghostel |
+| =SPC f f= | 在当前目录打开 Dired，并定位到当前文件；加 =C-u= 可选目录 |
+| =SPC f o= | 按路径打开文件 |
+| =SPC t t= | 开关左侧 Treemacs 文件树 |
+| =SPC g g= / =C-x g= | Magit 状态 |
+| =SPC g ?= / =SPC g f= | Magit 总菜单 / 当前文件菜单 |
+| =SPC g d= / =SPC g l= / =SPC g a= | 差异 / 分支日志 / 当前文件行归属 |
+| =SPC g b= / =SPC g c= / =SPC g z= | 分支 / 提交 / stash 菜单 |
+| =SPC g F= / =SPC g u= / =SPC g p= | Fetch / Pull / Push 菜单 |
+| =SPC g m= / =SPC g r= | Merge / Rebase 菜单 |
 
 ** JSON / HTML / Python：结构导航与阅读
 
@@ -62,10 +76,10 @@ HTML/Python 中仍显示名称、语法节点类型、起始行列和可用字�
 
 | 适用范围 | 普通模式 | 插入模式 | 功能 |
 |----------+----------+----------+------|
-| 所有编程 / 配置语言 | =SPC f f= | =C-c f f= | 专用格式化器 → 支持格式化的 Eglot → mode 原生缩进 |
-| Bash / Shell | =SPC f f= | =C-c f f= | 使用 shfmt 格式化全文 |
-| HTML / JSON / JS / TS / CSS / YAML / Markdown | =SPC f f= | =C-c f f= | 使用 Prettier 格式化全文 |
-| Python / Notebook Python 编辑窗口 | =SPC f f= | =C-c f f= | 使用 Ruff 格式化全文 / 当前编辑单元，不执行或保存 |
+| 所有编程 / 配置语言 | =SPC f r= | =C-c f f= | 专用格式化器 → 支持格式化的 Eglot → mode 原生缩进 |
+| Bash / Shell | =SPC f r= | =C-c f f= | 使用 shfmt 格式化全文 |
+| HTML / JSON / JS / TS / CSS / YAML / Markdown | =SPC f r= | =C-c f f= | 使用 Prettier 格式化全文 |
+| Python / Notebook Python 编辑窗口 | =SPC f r= | =C-c f f= | 使用 Ruff 格式化全文 / 当前编辑单元，不执行或保存 |
 | 仅 HTML | =SPC j j= | =C-c j j= | 当前窗口打开内嵌 JSON 的独立只读阅读视图 |
 
 - 专用格式化器在后台处理全文，即使存在选区或 narrowing；不自动保存，支持撤销，失败保留原文。
@@ -2413,10 +2427,22 @@ macOS 上 =y= 复制到系统剪贴板，可在其它应用用 =⌘V= 粘贴；�
   (when (eq system-type 'darwin)
     (setq meow-use-clipboard t
           select-enable-clipboard t))
+  (defvar my/meow-leader-map (make-sparse-keymap))
+
   (defun meow-setup ()
+    ;; Meow normally writes leader bindings into the global C-c map.
+    ;; Keep SPC f f and SPC t t separate from formatting and Org agenda.
+    (set-keymap-parent my/meow-leader-map mode-specific-map)
+    (setf (alist-get 'leader meow-keymap-alist) my/meow-leader-map)
+    (dolist (key '("f" "g" "t"))
+      (let ((prefix (make-sparse-keymap))
+            (fallback (lookup-key mode-specific-map (kbd key))))
+        (when (keymapp fallback)
+          (set-keymap-parent prefix fallback))
+        (define-key my/meow-leader-map (kbd key) prefix)))
     (setq meow-cheatsheet-layout meow-cheatsheet-layout-qwerty
           ;; Keypad handles modifier prefixes before looking up leader keys.
-          ;; Free lowercase g for SPC g g, but keep C-M- on uppercase G.
+          ;; Reserve lowercase g for Magit; keep C-M- on uppercase G.
           meow-keypad-ctrl-meta-prefix ?G)
 
     ;; ── Motion state: 基本上下移动 ──
@@ -2442,9 +2468,26 @@ macOS 上 =y= 复制到系统剪贴板，可在其它应用用 =⌘V= 粘贴；�
      '("t a" . my/toggle-frame-transparency)
      '("t v" . my/completion-toggle-posframe)
      '("t s" . my/python-scratch)
-     '("f f" . my/format-buffer)
+     '("t t" . my/treemacs-toggle)
+     '("f f" . my/dired-here)
+     '("f o" . find-file)
+     '("f r" . my/format-buffer)
      '("f C-f" . my/format-buffer)
-     '("g g" . my/ghostel-here)
+     '("SPC" . my/ghostel-here)
+     '("g g" . magit-status)
+     '("g ?" . magit-dispatch)
+     '("g f" . magit-file-dispatch)
+     '("g d" . magit-diff-dwim)
+     '("g l" . magit-log-current)
+     '("g a" . magit-blame-addition)
+     '("g b" . magit-branch)
+     '("g c" . magit-commit)
+     '("g z" . magit-stash)
+     '("g F" . magit-fetch)
+     '("g u" . magit-pull)
+     '("g p" . magit-push)
+     '("g m" . magit-merge)
+     '("g r" . magit-rebase)
      '("/" . meow-keypad-describe-key)
      '("?" . my/keybinding-cheatsheet))
 
@@ -2515,6 +2558,72 @@ macOS 上 =y= 复制到系统剪贴板，可在其它应用用 =⌘V= 粘贴；�
 
   (meow-setup)
   (meow-global-mode 1))
+#+end_src
+
+* 文件管理与 Git
+
+Dired 保留原生标记、批量重命名和复制操作。默认隐藏权限等详细列，按 =(=
+恢复；图标和文件类型颜色辅助浏览。分屏各打开一个目录时，复制/移动默认建议
+另一个目录。Treemacs 是独立左侧栏，首次打开使用当前项目（无项目时使用当前
+目录），并跟随当前文件、显示 Git 状态。树内用 =Tab= 展开/折叠、=RET= 打开。
+Magit 的改动行高亮字符级差异；远端操作从菜单显式选择。
+
+#+begin_src emacs-lisp
+(use-package magit
+  :commands (magit-status magit-dispatch magit-file-dispatch magit-diff-dwim
+             magit-log-current magit-blame-addition magit-branch magit-commit
+             magit-stash magit-fetch magit-pull magit-push magit-merge magit-rebase)
+  :bind ("C-x g" . magit-status)
+  :init
+  (setq magit-diff-refine-hunk t))
+
+(use-package dired
+  :ensure nil
+  :hook ((dired-mode . dired-hide-details-mode)
+         (dired-mode . hl-line-mode))
+  :init
+  (setq dired-listing-switches "-alh"
+        dired-dwim-target t
+        dired-kill-when-opening-new-dired-buffer t))
+
+(use-package diredfl
+  :hook (dired-mode . diredfl-mode))
+
+(use-package nerd-icons-dired
+  :hook (dired-mode . nerd-icons-dired-mode))
+
+(defun my/dired-here (choose-directory)
+  "Open Dired here and reveal this file.  With prefix, read a directory."
+  (interactive "P")
+  (require 'dired)
+  (if choose-directory
+      (call-interactively #'dired)
+    (let ((file buffer-file-name))
+      (dired (if file (file-name-directory file) default-directory))
+      (when file (dired-goto-file file)))))
+
+(use-package treemacs
+  :commands treemacs
+  :init
+  (setq treemacs-position 'left
+        treemacs-width 31
+        treemacs-show-hidden-files nil
+        treemacs-is-never-other-window t)
+  :config
+  (treemacs-follow-mode 1)
+  (treemacs-filewatch-mode 1)
+  (when (executable-find "git")
+    (treemacs-git-mode 'simple)))
+
+(defun my/treemacs-toggle (choose-workspace)
+  "Toggle the file tree.  With prefix, choose a Treemacs workspace."
+  (interactive "P")
+  (require 'treemacs)
+  (if (and (not choose-workspace)
+           (eq (treemacs-current-visibility) 'none)
+           (null (treemacs-workspace->projects (treemacs-current-workspace))))
+      (treemacs-add-and-display-current-project)
+    (treemacs choose-workspace)))
 #+end_src
 
 * 终端与对话的 Meow 两态
@@ -2885,7 +2994,7 @@ Ghostel 的 =Tab= 异步调用 fish 的 =complete -C=，由 Corfu 在终端光�
 
 * 从当前目录打开终端
 
-=SPC g g= 从当前文件的目录（无文件时用 =default-directory=）打开或复用
+=SPC SPC= 从当前文件的目录（无文件时用 =default-directory=）打开或复用
 Ghostel。已有终端忙碌或有未提交输入时，仅记住目标目录；等空的 fish 提示符
 出现再执行 =cd=。tmux 中只跟踪发起时的 pane，不跟随之后的 pane 切换。
 
@@ -3887,7 +3996,7 @@ HTML 默认使用 =html-ts-mode=。仅 HTML buffer 中的 =SPC j j=（编辑模�
 =application/ld+json= 等 JSON script。阅读 buffer 使用 =json-ts-mode= 和
 Combobulate，可用 =SPC ↑= / =SPC ↓= 导航；=q= 关闭并返回 HTML。
 
-HTML / JSON 中 =SPC f f=（编辑模式 =C-c f f=）使用后台 Prettier 格式化全文，
+HTML / JSON 中 =SPC f r=（编辑模式 =C-c f f=）使用后台 Prettier 格式化全文，
 即使当前有选区或 narrowing 也处理整个文件。不自动保存，支持撤销；格式化
 失败或期间又编辑了原文时不会覆盖。差异比较限时，大文件直接批量替换并使用
 轻量显示，不全量强制高亮。只读 JSON 快照仍保持只读。Prettier 通过 flakes 安装，
