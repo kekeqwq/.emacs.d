@@ -604,6 +604,12 @@ GUI 默认居中浮窗，颜色随主题变化；Consult 正文搜索默认底�
   (nerd-icons-completion-marginalia-setup))
 
 (defvar my/completion-floating-enabled t)
+
+(defun my/completion-popup-border-width ()
+  "Keep a visible border when Cocoa blends the outermost pixel row."
+  ;; The NS feature is available even at daemon startup before GUI frames exist.
+  (if (featurep 'ns) 2 1))
+
 (defun my/completion-sync-theme (&rest _)
   "Unify completion colors only from a real GUI frame, never a daemon TTY."
   (when (display-graphic-p)
@@ -667,7 +673,7 @@ GUI 默认居中浮窗，颜色随主题变化；Consult 正文搜索默认底�
   :demand t
   :config
   (require 'vertico-multiform)
-  (setq vertico-posframe-border-width 1
+  (setq vertico-posframe-border-width (my/completion-popup-border-width)
         vertico-posframe-min-width 60
         vertico-posframe-parameters '((left-fringe . 8) (right-fringe . 8)
                                      (alpha . 100) (alpha-background . 100))
@@ -721,7 +727,7 @@ for glyph and icon widths that do not fit that estimate exactly."
     (my/corfu-cycle-keys)
     (advice-add 'corfu--format-candidates :around #'my/corfu-pad-popup-width)
     (global-corfu-mode 1)
-    (setq corfu-border-width 1)
+    (setq corfu-border-width (my/completion-popup-border-width))
     (my/completion-sync-theme))
 #+end_src
 
@@ -3902,7 +3908,7 @@ away; repainting the whole frame instead makes the box flicker."
         (let ((rime-posframe-properties
                (list :font (my/rime-font-name)
                      :border-color (face-attribute 'font-lock-keyword-face :foreground nil t)
-                     :border-width 1
+                     :border-width (my/completion-popup-border-width)
                      :left-fringe 6 :right-fringe 6)))
           (prog1 (funcall original content)
             (when-let* ((buffer (get-buffer rime-posframe-buffer))
