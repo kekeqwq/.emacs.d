@@ -165,7 +165,7 @@ Notebook 每个文件默认一个 Python 会话，cell 间共享变量。输出�
 ** Notebook：Python cell 编辑与返回
 
 进入 cell 编辑后默认是 Meow 普通模式；按 =i= 开始输入。它使用 Python
-语法高亮、补全和 Eglot/basedpyright；虚拟 =.py= 身份不会创建真实 Python 文件。
+语法高亮、补全和 Eglot/ty；虚拟 =.py= 身份不会创建真实 Python 文件。
 临时编辑 buffer 复用项目语言服务器，最后一个使用者退出时释放服务器及目录监听，
 避免反复编辑 cell 后堆积进程、耗尽文件描述符。
 
@@ -251,7 +251,7 @@ Elpaca 安装 =eca-emacs=；flakes 的共享 desktop 层安装固定版本 ECA �
 | =SPC a s= | =C-c a s= | 停止当前请求 |
 | =SPC a f= | =C-c a f= | 打开 ECA 全局配置 |
 
-不启用自动补全，不影响现有 Corfu/basedpyright。默认开启 Trust mode，自动批准
+不启用自动补全，不影响现有 Corfu/Eglot。默认开启 Trust mode，自动批准
 文件修改与命令执行；仍遵守服务端 deny 规则。可在聊天中运行
 =M-x eca-chat-toggle-trust= 临时关闭。私有全局配置的 =chat.defaultTrust=true=
 让新聊天的服务端同样默认信任，密钥 / 登录信息不放入此仓库。
@@ -1778,7 +1778,7 @@ cell，不把父进程变量假装成共享内存；daemon 后台子进程建议
 =Shift+Enter= / =Ctrl+Enter= 均执行并停留；终端无法区分时用 =SPC n r=。
 手动跳转仍用 =SPC n j= / =SPC n k=（编辑模式 =C-c n j= / =C-c n k=）。
 所有 Org buffer 默认视觉换行，不向文件插入真实换行。Notebook 的 cell 编辑
-使用 =python-ts-mode= 和已有 Eglot/basedpyright、补全、彩虹括号及缩进线。
+使用 =python-ts-mode= 和已有 Eglot、补全、彩虹括号及缩进线。
 进入 cell 编辑后默认保持 Meow 普通状态，按 =i= 才进入插入状态。
 代码编辑中，插入状态的 =Esc= 先切回 Meow 普通状态；只有普通状态再次
 按 =Esc= 才结束 cell 编辑。代码编辑 buffer 使用虚拟 =.py= 路径提供 LSP，
@@ -3988,9 +3988,7 @@ LSP 的项目根也只到此目录。新文件名带随机后缀，不再放到�
              (my/python-scratch-project (file-name-directory buffer-file-name)))
     (setq-local doom-modeline-buffer-file-name-style 'file-name
                 eglot-autoshutdown t
-                eglot-autoreconnect nil
-                eglot-workspace-configuration
-                '(:basedpyright (:analysis (:diagnosticMode "openFilesOnly"))))))
+                eglot-autoreconnect nil)))
 
 (defun my/python-eglot-ensure ()
   "Start Python LSP, except for legacy scratch files directly in the temp root."
@@ -4036,9 +4034,10 @@ LSP 的项目根也只到此目录。新文件名带随机后缀，不再放到�
 Lua 用内置 =lua-ts-mode=（=treesit-enabled-modes=），不再装 =lua-mode=。
 
 Python 沿用 =treesit-enabled-modes= 自动切换到 =python-ts-mode=，Eglot 连接
-macOS/Linux 上由 Nix 声明安装的 =basedpyright-langserver=；Windows 上
-手动安装 Python、basedpyright 和 Ghostel 所需二进制并加入 PATH 即可，
-同一份 Elisp 配置不依赖 Nix。Python 解释器在 Windows 用 =python=，
+=ty server=。macOS/Linux 上由 Nix 安装 ty，Windows 上可手动安装并加入 PATH。
+Nix 下用 Python 的 =sys.prefix/bin= 修正 ty 进程的 PATH，不覆盖项目的 =.venv=
+或 =ty.toml=。ty 下输入 =.= 即可触发成员补全，成员名和普通补全最少一个字符；
+也可用 =M-TAB= 手动触发补全。Python 解释器在 Windows 用 =python=，
 其它系统用 =python3=。仅 Python buffer 中的 =C-c c c=
 会保存并在右侧 Ghostel 运行当前 =.py=，同时将焦点移到输出窗口。
 Meow 普通模式下用 =SPC c c=，编辑模式下用 =C-c c c=；这些绑定仅限 Python。
@@ -5099,7 +5098,7 @@ Always prompt if multiple scripts exist, regardless of point.  q returns
     (add-hook 'python-mode-hook #'my/combobulate-meow-setup)
     (add-hook 'python-ts-mode-hook #'my/combobulate-meow-setup))
 
-  ;;; Python: built-in tree-sitter mode + Eglot; basedpyright comes from Nix.
+  ;;; Python: built-in tree-sitter mode + Eglot.
   (use-package python
     :ensure nil
     :custom
@@ -5119,14 +5118,65 @@ Always prompt if multiple scripts exist, regardless of point.  q returns
                 ("C-c s s" . my/combobulate-show-structure)
                 ("C-c s p" . my/combobulate-show-ancestors)))
 
+  (defun my/python-nix-bin-directory ()
+    "Return bin under the Nix Python wrapper's real installation prefix."
+    (when-let* (((not (file-remote-p default-directory)))
+                (python (or (executable-find "python3") (executable-find "python")))
+                ((string-prefix-p "/nix/store/" (file-truename python))))
+      (let ((directory default-directory))
+        (with-temp-buffer
+          (setq default-directory directory)
+          (when (zerop (process-file python nil '(t nil) nil "-I" "-c"
+                                     "import sys; print(sys.prefix)"))
+            (let ((bin (expand-file-name "bin" (string-trim (buffer-string)))))
+              (when (and (string-prefix-p "/nix/store/" bin)
+                         (file-executable-p (expand-file-name "python3" bin)))
+                bin)))))))
+
+  (defun my/python-eglot-contact (_interactive project)
+    "Start ty with the real Nix Python prefix on its PATH when applicable."
+    (let* ((default-directory (project-root project))
+           (ty (or (executable-find "ty" (file-remote-p default-directory))
+                   (user-error "ty not found; install it and add it to PATH"))))
+      (if-let* ((bin (my/python-nix-bin-directory))
+                (env (executable-find "env")))
+          ;; ty infers the Python prefix from the PATH entry containing
+          ;; python3.  The Nix system bin link otherwise points at system-path.
+          ;; Leave the parent PATH and ty's own project discovery alone.
+          (list env (concat "PATH=" bin path-separator (getenv "PATH")) ty "server")
+        '("ty" "server"))))
+
+  (defvar-local my/python-ty-corfu-settings nil)
+
+  (defun my/python-ty-completion-setup ()
+    "Show Corfu members after a dot and allow short prefixes with ty."
+    (if (and (derived-mode-p 'python-mode 'python-ts-mode)
+             (bound-and-true-p eglot--managed-mode)
+             (equal (plist-get (eglot--server-info (eglot-current-server)) :name) "ty"))
+        (unless my/python-ty-corfu-settings
+          (require 'corfu-auto)
+          (setq my/python-ty-corfu-settings
+                (mapcar (lambda (var)
+                          (list var (local-variable-p var) (symbol-value var)))
+                        '(corfu-auto-trigger corfu-auto-prefix)))
+          (setq-local corfu-auto-trigger (if (string-search "." corfu-auto-trigger)
+                                            corfu-auto-trigger
+                                          (concat corfu-auto-trigger "."))
+                      corfu-auto-prefix 1))
+      (dolist (entry my/python-ty-corfu-settings)
+        (pcase-let ((`(,var ,local ,value) entry))
+          (if local (set (make-local-variable var) value)
+            (kill-local-variable var))))
+      (setq my/python-ty-corfu-settings nil)))
+
   (use-package eglot
     :ensure nil
     :hook ((python-mode . my/python-eglot-ensure)
-           (python-ts-mode . my/python-eglot-ensure))
+           (python-ts-mode . my/python-eglot-ensure)
+           (eglot-managed-mode . my/python-ty-completion-setup))
     :config
     (add-to-list 'eglot-server-programs
-                 '((python-mode python-ts-mode)
-                   . ("basedpyright-langserver" "--stdio"))))
+                 '((python-mode python-ts-mode) . my/python-eglot-contact)))
 
   (defun my/python-meow-setup ()
     "Give Python a buffer-local SPC c c leader without C-c C-c collisions."
